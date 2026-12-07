@@ -122,6 +122,58 @@ namespace Order_Project_Tests
             // Assert
             _notificationMock.Verify(n => n.SendConfirmation(It.IsAny<Order>()), Times.Exactly(1));
         }
+        /// <summary>
+        /// Перевіряє, що при відмові оплати товар повертається назад на склад через IncreaseStock.
+        /// </summary>
+        [Fact]
+        public void CreateOrder_PaymentFails_ReturnsStockToInventory()
+        {
+            // Arrange
+            _inventoryMock.Setup(i => i.CheckStock("Phone", 2)).Returns(true);
+            _paymentMock.Setup(p => p.ProcessPayment(It.IsAny<Order>())).Returns(false);
+
+            // Act
+            Action act = () => _service.CreateOrder("Phone", 2);
+
+            // Assert
+            Assert.Throws<InvalidOperationException>(act);
+            _inventoryMock.Verify(i => i.IncreaseStock("Phone", 2), Times.Once);
+        }
+
+        /// <summary>
+        /// Перевіряє, що при відмові оплати сповіщення про підтвердження замовлення не відправляється.
+        /// </summary>
+        [Fact]
+        public void CreateOrder_PaymentFails_NeverSendsConfirmation()
+        {
+            // Arrange
+            _inventoryMock.Setup(i => i.CheckStock("Phone", 2)).Returns(true);
+            _paymentMock.Setup(p => p.ProcessPayment(It.IsAny<Order>())).Returns(false);
+
+            // Act
+            Action act = () => _service.CreateOrder("Phone", 2);
+
+            // Assert
+            Assert.Throws<InvalidOperationException>(act);
+            _notificationMock.Verify(n => n.SendConfirmation(It.IsAny<Order>()), Times.Never);
+        }
+
+        /// <summary>
+        /// Перевіряє, що у сервіс сповіщень передається саме оплачене замовлення з очікуваним товаром.
+        /// </summary>
+        [Fact]
+        public void CreateOrder_PaymentSucceeds_SendsConfirmationWithPaidOrder()
+        {
+            // Arrange
+            _inventoryMock.Setup(i => i.CheckStock("Mouse", 2)).Returns(true);
+            _paymentMock.Setup(p => p.ProcessPayment(It.IsAny<Order>())).Returns(true);
+
+            // Act
+            _service.CreateOrder("Mouse", 2);
+
+            // Assert
+            _notificationMock.Verify(n => n.SendConfirmation(It.Is<Order>(o => o.IsPaid && o.Product == "Mouse")));
+        }
 
         /// <summary>
         /// Перевіряє, що кількість товару для існуючого замовлення оновлюється
@@ -139,6 +191,27 @@ namespace Order_Project_Tests
 
             // Assert
             Assert.True(result);
+        }
+
+        /// <summary>
+        /// Перевіряє, що оновлення замовлення з неіснуючим Id або кількістю менше чи рівною нулю повертає false.
+        /// </summary>
+        [Theory]
+        [InlineData(999, 5)] 
+        [InlineData(1, 0)]   
+        [InlineData(1, -3)]  
+        public void UpdateOrder_InvalidIdOrNonPositiveQuantity_ReturnsFalse(int orderId, int newQuantity)
+        {
+            // Arrange
+            _inventoryMock.Setup(i => i.CheckStock("Laptop", 1)).Returns(true);
+            _paymentMock.Setup(p => p.ProcessPayment(It.IsAny<Order>())).Returns(true);
+            _service.CreateOrder("Laptop", 1); 
+
+            // Act
+            var result = _service.UpdateOrder(orderId, newQuantity);
+
+            // Assert
+            Assert.False(result);
         }
 
         /// <summary>
@@ -184,7 +257,7 @@ namespace Order_Project_Tests
             // Assert
             Assert.Empty(orders);
         }
-
+    
     }
 
 }
